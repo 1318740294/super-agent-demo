@@ -9,6 +9,49 @@
     fast: 90,
   });
   const SPEED_STORAGE_KEY = 'snake-speed';
+  const THEMES = Object.freeze({
+    emerald: Object.freeze({
+      label: '翡翠绿',
+      accent: '#6dff9e',
+      strong: '#2ee06a',
+      soft: '#b9ffd2',
+      head: '#c9ff9d',
+      bodyEnd: '#1a8f4a',
+      accentRgb: '109, 255, 158',
+      strongRgb: '46, 224, 106',
+    }),
+    ocean: Object.freeze({
+      label: '海洋蓝',
+      accent: '#5fd4ff',
+      strong: '#1fa8e0',
+      soft: '#c2f0ff',
+      head: '#e0f8ff',
+      bodyEnd: '#155f8e',
+      accentRgb: '95, 212, 255',
+      strongRgb: '31, 168, 224',
+    }),
+    violet: Object.freeze({
+      label: '星空紫',
+      accent: '#b18cff',
+      strong: '#7c5cf0',
+      soft: '#e3d3ff',
+      head: '#f4ecff',
+      bodyEnd: '#4c2fa8',
+      accentRgb: '177, 140, 255',
+      strongRgb: '124, 92, 240',
+    }),
+    sunset: Object.freeze({
+      label: '落日橙',
+      accent: '#ffbe5c',
+      strong: '#ff8a3c',
+      soft: '#ffe4b3',
+      head: '#fff3d9',
+      bodyEnd: '#a84c1a',
+      accentRgb: '255, 190, 92',
+      strongRgb: '255, 138, 60',
+    }),
+  });
+  const THEME_STORAGE_KEY = 'snake-theme';
 
   const canvas = document.getElementById('board');
   const ctx = canvas.getContext('2d');
@@ -24,6 +67,8 @@
   const restartBtn = document.getElementById('restart-btn');
   const speedGroup = document.getElementById('speed');
   const speedButtons = Array.from(document.querySelectorAll('.speed-btn'));
+  const themeGroup = document.getElementById('theme');
+  const themeButtons = Array.from(document.querySelectorAll('.theme-swatch'));
 
   const game = new SnakeGame({ cols: 20, rows: 20 });
 
@@ -80,6 +125,8 @@
   let lastState = null;
   let lastReason = null;
   let tickMs = SPEEDS.normal;
+  let currentThemeName = 'emerald';
+  let currentTheme = THEMES.emerald;
 
   /* ---------- 画布尺寸 ---------- */
 
@@ -129,7 +176,7 @@
     ctx.fillStyle = background;
     ctx.fillRect(0, 0, size, size);
 
-    ctx.strokeStyle = 'rgba(130, 255, 180, 0.055)';
+    ctx.strokeStyle = `rgba(${currentTheme.accentRgb}, 0.055)`;
     ctx.lineWidth = 1;
     ctx.beginPath();
     for (let i = 1; i < game.cols; i += 1) {
@@ -202,10 +249,12 @@
 
       ctx.save();
       if (index === 0) {
-        ctx.shadowColor = 'rgba(109, 255, 158, 0.8)';
+        ctx.shadowColor = `rgba(${currentTheme.accentRgb}, 0.8)`;
         ctx.shadowBlur = cell * 0.55;
       }
-      ctx.fillStyle = index === 0 ? '#c9ff9d' : lerpColor('#6dff9e', '#1a8f4a', t * 0.9);
+      ctx.fillStyle = index === 0
+        ? currentTheme.head
+        : lerpColor(currentTheme.accent, currentTheme.bodyEnd, t * 0.9);
       roundRectPath(
         segment.x * cell + inset,
         segment.y * cell + inset,
@@ -363,6 +412,51 @@
     applySpeed(speed, { persist: false });
   }
 
+  /* ---------- 主题色配置 ---------- */
+
+  function applyTheme(name, options = {}) {
+    if (!Object.prototype.hasOwnProperty.call(THEMES, name)) return false;
+
+    const theme = THEMES[name];
+    const root = document.documentElement;
+    currentThemeName = name;
+    currentTheme = theme;
+
+    root.style.setProperty('--accent', theme.accent);
+    root.style.setProperty('--accent-strong', theme.strong);
+    root.style.setProperty('--accent-soft', theme.soft);
+    root.style.setProperty('--accent-rgb', theme.accentRgb);
+    root.style.setProperty('--accent-strong-rgb', theme.strongRgb);
+    root.dataset.theme = name;
+
+    themeGroup.dataset.theme = name;
+    themeButtons.forEach((button) => {
+      button.setAttribute('aria-pressed', String(button.dataset.theme === name));
+    });
+
+    if (options.persist !== false) {
+      try {
+        window.localStorage.setItem(THEME_STORAGE_KEY, name);
+      } catch (error) {
+        // 隐私模式等环境下无法写入时，仅本次生效即可。
+      }
+    }
+
+    if (options.render !== false) render();
+    return true;
+  }
+
+  function loadTheme() {
+    let saved = null;
+    try {
+      saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+    } catch (error) {
+      saved = null;
+    }
+    const theme = saved && Object.prototype.hasOwnProperty.call(THEMES, saved) ? saved : 'emerald';
+    applyTheme(theme, { persist: false, render: false });
+  }
+
   /* ---------- 交互 ---------- */
 
   function startGame() {
@@ -453,6 +547,11 @@
       applySpeed(button.dataset.speed);
     });
   });
+  themeButtons.forEach((button) => {
+    button.addEventListener('click', () => {
+      applyTheme(button.dataset.theme);
+    });
+  });
 
   if (typeof ResizeObserver === 'function') {
     new ResizeObserver(resizeBoard).observe(canvas);
@@ -460,13 +559,18 @@
     window.addEventListener('resize', resizeBoard);
   }
 
-  // 仅在 ?debug=1 时暴露实例，供自动化测试读取状态与当前速度。
+  // 仅在 ?debug=1 时暴露实例，供自动化测试读取状态、速度与主题。
   if (new URLSearchParams(window.location.search).has('debug')) {
     window.__snakeGame = game;
-    window.__snakeDebug = { getTickMs: () => tickMs };
+    window.__snakeDebug = {
+      getTickMs: () => tickMs,
+      getTheme: () => currentThemeName,
+      getThemeColors: () => currentTheme,
+    };
   }
 
   loadSpeed();
+  loadTheme();
   resizeBoard();
   syncUI();
   window.requestAnimationFrame(frame);
